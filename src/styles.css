@@ -1,0 +1,19 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; }
+body { margin: 0; background: #101014; color: #f2f2f5; }
+main { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
+section { background: #1a1a21; border: 1px solid #2c2c36; border-radius: 14px; padding: 18px; margin: 16px 0; }
+button, input, select, textarea { font: inherit; border-radius: 8px; border: 1px solid #3a3a48; background: #24242f; color: inherit; padding: 8px 12px; }
+button { cursor: pointer; } button:hover { background: #2e2e3c; }
+textarea { width: 100%; box-sizing: border-box; margin: 10px 0; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+.notes { display: flex; flex-wrap: wrap; gap: 8px; }
+.note { padding: 10px 12px; border-radius: 10px; background: #24242f; font-weight: 600; }
+.note.target { background: #f59e0b; color: #111; transform: scale(1.12); }
+.note.playing { outline: 2px solid #38bdf8; }
+.note.done { opacity: .45; }
+.feedback { min-height: 1.4em; }
+.heard { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.needle { position: relative; width: 140px; height: 8px; background: #333; border-radius: 4px; }
+.needle i { position: absolute; top: -3px; width: 4px; height: 14px; background: #4ade80; border-radius: 2px; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.key.black { background: #111; }
