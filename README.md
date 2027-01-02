@@ -41,7 +41,7 @@ npm run check   # synthetic unit checks for pitch/timing logic (Node >= 22)
 |---|---|
 | 1 | ✅ Note entry, transpose, tempo, Notes mode, instrument presets |
 | 2 | ✅ Timing mode, calibration, review graph, loop weakest bars, session history |
-| 3 | Progress history per bar over time, audio-to-notes (solo recording / humming → editable notes) |
+| 3 | ✅ Hum/play/upload-to-notes + correction preview, fast-note transcription, progress history per bar (heatmap/trend), electric guitar preset v2 checklist (untested), shareable result card |
 | 4 | Backing track sync, Performance mode, scale conversion (e.g. major → minor) |
 
 Out of scope for v1: chords/polyphony, pulling a lead out of a full song mix, scoring bends/slides/vibrato, copyrighted song library, lessons/social.

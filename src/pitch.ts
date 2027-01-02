@@ -43,9 +43,9 @@ export const PRESETS: InstrumentPreset[] = [
     clarityThreshold: 0.85, toleranceCents: 50, holdMs: 90, minIntervalMs: 280, rehitRatio: 1.8,
   },
   {
-    id: 'electric-guitar', label: 'Electric guitar (untested)',
-    sensitivity: 70, minFreq: 70, maxFreq: 1400,
-    clarityThreshold: 0.82, toleranceCents: 50, holdMs: 60, minIntervalMs: 200, rehitRatio: 1.6,
+    id: 'electric-guitar', label: 'Electric guitar v2 (untested)',
+    sensitivity: 65, minFreq: 70, maxFreq: 1400,
+    clarityThreshold: 0.80, toleranceCents: 50, holdMs: 55, minIntervalMs: 170, rehitRatio: 1.5,
   },
   {
     id: 'acoustic-guitar', label: 'Acoustic guitar (untested)',

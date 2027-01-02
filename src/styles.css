@@ -39,3 +39,4 @@ textarea { width: 100%; box-sizing: border-box; margin: 10px 0; }
 .banner { border-color: #f59e0b; }
 .graph { width: 100%; height: auto; display: block; }
 .sessions { line-height: 1.7; }
+.check{display:block;margin:8px 0}.heatmap{display:flex;flex-wrap:wrap;gap:8px}.heat{line-height:1.5}.heat.good{border-color:#4ade80}.heat.mid{border-color:#fbbf24}.heat.bad{border-color:#f87171}

@@ -5,6 +5,7 @@ import {
   buildTargets, scoreRun, scorePercent, starsFor, detectSystematicOffset,
   perBarScores, weakestBar, median, longestCombo,
 } from './timing.ts'
+import { transcribe } from './transcribe.ts'
 import { detectPitch, gateLevelFor, NoteGate, FreshHitDetector, PRESETS, presetById } from './pitch.ts'
 
 let passed = 0
@@ -130,4 +131,14 @@ ok(detectPitch(new Float32Array(4096), 48000, kb).freq === null, 'silence -> no 
   ok(t.length === 8 && t[0].startMs === 0 && t[0].bar === 2 && t[7].bar === 3, 'bar range loop targets')
 }
 
+// --- Fast transcription: 100ms-spaced notes + repeated note onset ---
+{
+  const sr = 48000, midis = [60, 64, 67, 67, 72], spacing = 0.1
+  const buf = new Float32Array(Math.ceil(sr * (midis.length * spacing + 0.15)))
+  midis.forEach((m, i) => { const f = 440 * Math.pow(2, (m - 69) / 12)
+    for (let j = 0; j < sr * spacing; j++) { const t = j / sr, idx = Math.floor(i * spacing * sr) + j
+      buf[idx] += 0.35 * Math.exp(-t * 6) * (Math.sin(2*Math.PI*f*t) + 0.4*Math.sin(4*Math.PI*f*t)) } })
+  const found = transcribe(buf, sr, kb, 120)
+  ok(JSON.stringify(found.map((n) => n.midi)) === JSON.stringify(midis), `fast transcription ${found.map((n) => n.midi)}`)
+}
 console.log(`\n${passed} synthetic checks passed`)

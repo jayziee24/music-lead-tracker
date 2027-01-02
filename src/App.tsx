@@ -9,12 +9,13 @@ import {
   scorePercent, scoreRun, starsFor, totalBars, weakestBar,
   type Grade, type Hit, type NoteResult, type SessionRecord, type TargetNote,
 } from './timing'
+import { decodeAudioFile, transcribe, type TranscribedNote } from './transcribe'
 
 const USPS = ['Notes mode (pitch)', 'Timing graph', 'Audio → notes', 'Backing track']
 const ROADMAP: [string, string][] = [
   ['Phase 1 — done', 'Note entry/edit/save, transpose, tempo 30–240, Notes-mode mic practice, instrument presets (Keyboard locked/verified)'],
   ['Phase 2 — done', 'Timing mode: count-in, noise-click metronome, scrolling highway, calibration + auto-offset, review graph, loop bar range / weakest bar, session history'],
-  ['Phase 3 — next', 'Progress history per bar over time, audio-to-notes (solo/hum)'],
+  ['Phase 3 — done', 'Hum/play/upload-to-notes with correction preview, fast-note transcription, progress history per bar, guitar preset v2 checklist, shareable result card'],
   ['Phase 4', 'Backing track sync, Performance mode, scale conversion'],
 ]
 const GRADE_LABEL: Record<Grade, string> = {
@@ -91,6 +92,10 @@ export default function App() {
   const [toBar, setToBar] = useState(1)
   const [loopRange, setLoopRange] = useState(false)
   const [calib, setCalib] = useState<{ active: boolean; count: number }>({ active: false, count: 0 })
+  const [transcribed, setTranscribed] = useState<TranscribedNote[] | null>(null)
+  const [recording, setRecording] = useState(false)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const [guitarChecks, setGuitarChecks] = useState<boolean[]>(() => load('mlt-guitar-checks', Array(9).fill(false)))
   const [sessions, setSessions] = useState<SessionRecord[]>(() => load('mlt-sessions', []))
 
   const shown = useMemo(() => notes.map((n) => ({ ...n, midi: n.midi + transpose })), [notes, transpose])
@@ -456,6 +461,48 @@ export default function App() {
     startTiming({ fromBar: w.bar, toBar: w.bar })
   }
 
+  const runTranscription = async (blob: Blob, label: string) => {
+    try {
+      const { samples, sampleRate } = await decodeAudioFile(blob)
+      const found = transcribe(samples, sampleRate, preset, tempo)
+      setTranscribed(found)
+      setFeedback(found.length ? `${label}: found ${found.length} notes — check the preview, fix anything, then use it.` : `${label}: no clear single notes found. Play/hum one note at a time, closer to the mic.`)
+    } catch { setFeedback('Could not decode that audio — try WAV/MP3/M4A.') }
+  }
+  const toggleRecording = async () => {
+    if (recording) { recorderRef.current?.stop(); return }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const rec = new MediaRecorder(stream); const chunks: Blob[] = []
+      rec.ondataavailable = (e) => chunks.push(e.data)
+      rec.onstop = () => { stream.getTracks().forEach((t) => t.stop()); setRecording(false); runTranscription(new Blob(chunks), 'Recording') }
+      recorderRef.current = rec; rec.start(); setRecording(true)
+      setFeedback('Recording… hum or play the lead, one note at a time. Tap Stop when done.')
+    } catch { setFeedback('Mic blocked for recording.') }
+  }
+  const useTranscribed = () => {
+    if (!transcribed?.length) return
+    const melody = transcribed.map(({ midi, beats }) => ({ midi, beats }))
+    setNotes(melody); setText(formatMelody(melody)); setName('Transcribed lead'); setIdx(0); setTranspose(0)
+    setFeedback('Transcribed melody loaded — edit notes above if any are wrong, then practise.')
+  }
+  const resultCaption = () => finalResults ? `Music Lead Tracker — ${name}: ${finalPct}% ${'★'.repeat(starsFor(finalPct))}, best combo ×${longestCombo(finalResults)} at ${tempo} BPM` : ''
+  const downloadResultCard = async (share = false) => {
+    if (!finalResults) return
+    const c = document.createElement('canvas'); c.width = 1080; c.height = 1080
+    const g = c.getContext('2d')!; g.fillStyle = '#101014'; g.fillRect(0, 0, 1080, 1080)
+    g.fillStyle = '#f59e0b'; g.font = '800 64px system-ui'; g.fillText('Music Lead Tracker', 70, 130)
+    g.fillStyle = '#fff'; g.font = '700 52px system-ui'; g.fillText(name, 70, 230)
+    g.font = '900 220px system-ui'; g.fillText(`${finalPct}%`, 70, 500)
+    g.fillStyle = '#f59e0b'; g.font = '90px system-ui'; g.fillText('★'.repeat(starsFor(finalPct)) + '☆'.repeat(3 - starsFor(finalPct)), 70, 630)
+    g.fillStyle = '#d4d4d8'; g.font = '44px system-ui'
+    g.fillText(`Best combo ×${longestCombo(finalResults)} · ${tempo} BPM`, 70, 730)
+    perBarScores(finalResults).forEach((b, i) => { g.fillStyle = b.score >= 80 ? '#4ade80' : b.score >= 50 ? '#fbbf24' : '#f87171'; g.fillRect(70 + i * 90, 900 - b.score * 1.2, 64, b.score * 1.2) })
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png')); if (!blob) return
+    const file = new File([blob], 'music-lead-tracker-result.png', { type: 'image/png' })
+    if (share && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text: resultCaption() }).catch(() => {}); return }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); URL.revokeObjectURL(a.href)
+  }
   const heardName = heard?.midiFloat != null ? noteName(Math.round(heard.midiFloat)) : '—'
   const cents = heard?.cents ?? 0
   const meterPct = (rms: number) => Math.min(100, Math.sqrt(Math.max(0, rms)) * 220)
@@ -625,8 +672,38 @@ export default function App() {
               </button>
             ))}
             <button disabled={running} onClick={() => startTiming(null)}>Play again</button>
+            <button onClick={() => downloadResultCard(true)}>Share result card</button>
+            <button onClick={() => downloadResultCard(false)}>Download PNG</button>
+            <button onClick={() => navigator.clipboard?.writeText(resultCaption())}>Copy caption</button>
           </div>
           <p className="hint">Grades: Perfect ≤30 ms · Great ≤60 ms · Early/Late 60–250 ms · Missed &gt;250 ms · Wrong = wrong pitch in window.</p>
+        </section>
+      )}
+
+
+      <section>
+        <h2>Audio → notes</h2>
+        <p className="hint">Hum it, play it, or upload a clean single-note recording. Fast-note splitting is built in; real-keyboard sustain test still pending. Hum is parked as a focus — keyboard/guitar first.</p>
+        <div className="row">
+          <button onClick={toggleRecording}>{recording ? '■ Stop & transcribe' : '🎤 Record hum / play'}</button>
+          <label>Upload audio <input type="file" accept="audio/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) runTranscription(f, f.name) }} /></label>
+        </div>
+        {transcribed && (
+          <>
+            <div className="notes">{transcribed.map((n, i) => <span key={i} className="note" title={`${n.startMs}–${n.endMs}ms`}>{noteName(n.midi)}{n.beats !== 1 ? `:${n.beats}` : ''}</span>)}</div>
+            <div className="row"><button disabled={!transcribed.length} onClick={useTranscribed}>Use as melody</button>
+            <button onClick={() => setTranscribed(null)}>Discard</button></div>
+          </>
+        )}
+      </section>
+
+      {presetId === 'electric-guitar' && (
+        <section>
+          <h2>Electric guitar preset v2 — test checklist (untested)</h2>
+          <p className="hint">Keyboard preset stays locked; this only tunes guitar. Tick as you test on the real guitar in Bengaluru.</p>
+          {['Soft single notes register','Hard-picked notes do not double-count','Repeated same note counts each hit','Sustained note counts once','Low E/A strings read correctly','High strings read correctly','Bends do not flicker to wrong notes','Timing run scores a steady playthrough fairly','Fast picked run keeps up'].map((label, i) => (
+            <label key={label} className="check"><input type="checkbox" checked={!!guitarChecks[i]} onChange={(e) => { const next = [...guitarChecks]; next[i] = e.target.checked; setGuitarChecks(next); store('mlt-guitar-checks', next) }} /> {label}</label>
+          ))}
         </section>
       )}
 
@@ -672,6 +749,8 @@ export default function App() {
                 bars {s.bars.map((b) => `${b.bar}:${b.score}%`).join(' ')})</li>
             ))}
           </ul>
+          {(() => { const barsSeen = [...new Set(sessions.flatMap((x) => x.bars.map((b) => b.bar)))].sort((a, b) => a - b)
+              return barsSeen.length ? <><h3>Progress per bar</h3><div className="heatmap">{barsSeen.map((bar) => { const vals = sessions.map((x) => x.bars.find((b) => b.bar === bar)?.score).filter((v): v is number => v !== undefined); const latest = vals[0], avg = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length); return <button key={bar} className={latest >= 80 ? 'heat good' : latest >= 50 ? 'heat mid' : 'heat bad'} disabled={running} onClick={() => { setFromBar(bar); setToBar(bar); setLoopRange(true); loopRangeRef.current = true; startTiming({ fromBar: bar, toBar: bar }) }}>Bar {bar}<br />{latest}% latest · {avg}% avg<br />{vals.slice(0, 6).join(' → ')}</button> })}</div><p className="hint">Tap a bar to loop your weakest spot. Trend: {sessions.slice(0, 8).map((x) => `${x.score}%`).join(' → ')}</p></> : null })()}
           <button onClick={() => { setSessions([]); store('mlt-sessions', []) }}>Clear history</button>
         </section>
       )}
