@@ -6,6 +6,7 @@ import {
   perBarScores, weakestBar, median, longestCombo,
 } from './timing.ts'
 import { transcribe } from './transcribe.ts'
+import { LEAD_PRESETS, SAX_SHIFTS } from './presets.ts'
 import { detectPitch, gateLevelFor, NoteGate, FreshHitDetector, PRESETS, presetById } from './pitch.ts'
 
 let passed = 0
@@ -141,4 +142,6 @@ ok(detectPitch(new Float32Array(4096), 48000, kb).freq === null, 'silence -> no 
   const found = transcribe(buf, sr, kb, 120)
   ok(JSON.stringify(found.map((n) => n.midi)) === JSON.stringify(midis), `fast transcription ${found.map((n) => n.midi)}`)
 }
+ok(LEAD_PRESETS.length >= 7 && LEAD_PRESETS.every((x) => x.notes.length >= 8), 'preset leads parse')
+ok(SAX_SHIFTS.find((x) => x.id === 'alto')?.semitones === 9 && SAX_SHIFTS.find((x) => x.id === 'tenor')?.semitones === 2, 'sax Eb +9 / Bb +2')
 console.log(`\n${passed} synthetic checks passed`)

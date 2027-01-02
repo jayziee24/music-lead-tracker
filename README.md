@@ -42,7 +42,8 @@ npm run check   # synthetic unit checks for pitch/timing logic (Node >= 22)
 | 1 | ✅ Note entry, transpose, tempo, Notes mode, instrument presets |
 | 2 | ✅ Timing mode, calibration, review graph, loop weakest bars, session history |
 | 3 | ✅ Hum/play/upload-to-notes + correction preview, fast-note transcription, progress history per bar (heatmap/trend), electric guitar preset v2 checklist (untested), shareable result card |
-| 4 | Backing track sync, Performance mode, scale conversion (e.g. major → minor) |
+| 4 | ✅ Performance mode (full tempo, no waiting, backing metronome + soft root pad, final score/review), preset public-domain leads/hymns, Big Notes, sax written-note transposition (alto Eb +9, tenor Bb +2), onboarding |
+| 5 | Backing-track upload sync, scale conversion (e.g. major → minor) |
 
 Out of scope for v1: chords/polyphony, pulling a lead out of a full song mix, scoring bends/slides/vibrato, copyrighted song library, lessons/social.
 
@@ -54,4 +55,5 @@ Docs: [`docs/PRD.md`](docs/PRD.md), [`docs/PLAN.md`](docs/PLAN.md), [`docs/OBSER
 - `src/pitch.ts` — YIN pitch detection, instrument presets (Keyboard locked), `NoteGate` (fresh-hit/release logic), `FreshHitDetector` (timing onsets), gate maths
 - `src/timing.ts` — pure timing logic: target schedule/bars, scoring windows, auto-offset detection, per-bar scores (unit-testable)
 - `src/logic.check.ts` — synthetic checks (`npm run check`): YIN on soft tones, noise-click rejection, ringing-vs-re-hit, scoring grades, +95 ms auto-offset re-score
-- `src/App.tsx` — UI, mic loop, Notes/Timing modes, highway, calibration, review graph
+- `src/presets.ts` — public-domain preset leads + sax transposition shifts
+- `src/App.tsx` — UI, mic loop, Notes/Timing/Performance modes, highway, calibration, review graph

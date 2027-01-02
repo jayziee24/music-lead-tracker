@@ -10,13 +10,15 @@ import {
   type Grade, type Hit, type NoteResult, type SessionRecord, type TargetNote,
 } from './timing'
 import { decodeAudioFile, transcribe, type TranscribedNote } from './transcribe'
+import { LEAD_PRESETS, SAX_SHIFTS } from './presets'
 
-const USPS = ['Notes mode (pitch)', 'Timing graph', 'Audio → notes', 'Backing track']
+const USPS = ['Notes mode (pitch)', 'Timing graph', 'Audio → notes', 'Performance mode']
 const ROADMAP: [string, string][] = [
   ['Phase 1 — done', 'Note entry/edit/save, transpose, tempo 30–240, Notes-mode mic practice, instrument presets (Keyboard locked/verified)'],
   ['Phase 2 — done', 'Timing mode: count-in, noise-click metronome, scrolling highway, calibration + auto-offset, review graph, loop bar range / weakest bar, session history'],
   ['Phase 3 — done', 'Hum/play/upload-to-notes with correction preview, fast-note transcription, progress history per bar, guitar preset v2 checklist, shareable result card'],
-  ['Phase 4', 'Backing track sync, Performance mode, scale conversion'],
+  ['Phase 4 — done', 'Performance mode: full tempo, no waiting, backing metronome + root pad, final score/review; preset public-domain leads; Big Notes + sax transposition'],
+  ['Phase 5', 'Scale conversion, backing-track upload sync'],
 ]
 const GRADE_LABEL: Record<Grade, string> = {
   perfect: 'Perfect', great: 'Great', early: '◀ Early', late: 'Late ▶', wrong: '✕ Wrong', missed: 'Missed',
@@ -46,6 +48,18 @@ function noiseClick(ctx: AudioContext, when: number, accent = false) {
   src.start(when)
 }
 
+/** Soft root+fifth pad for Performance backing. Headphones recommended so
+ *  the mic hears you, not the pad. */
+function padChord(ctx: AudioContext, when: number, rootMidi: number, durSec: number) {
+  for (const m of [rootMidi - 12, rootMidi - 5]) {
+    const osc = ctx.createOscillator(); const g = ctx.createGain()
+    osc.type = 'sine'; osc.frequency.value = freqOf(m)
+    g.gain.setValueAtTime(0.0001, when)
+    g.gain.exponentialRampToValueAtTime(0.045, when + 0.08)
+    g.gain.exponentialRampToValueAtTime(0.0001, when + durSec)
+    osc.connect(g).connect(ctx.destination); osc.start(when); osc.stop(when + durSec + 0.05)
+  }
+}
 interface RunState {
   active: boolean
   startPerf: number
@@ -64,7 +78,10 @@ export default function App() {
   const [metronome, setMetronome] = useState(true)
   const [loop, setLoop] = useState(false)
   const [playing, setPlaying] = useState(-1)
-  const [mode, setMode] = useState<'notes' | 'timing'>('notes')
+  const [mode, setMode] = useState<'notes' | 'timing' | 'performance'>('notes')
+  const [bigNotes, setBigNotes] = useState(() => load('mlt-big-notes', false))
+  const [backing, setBacking] = useState(() => load('mlt-backing', true))
+  const [showIntro, setShowIntro] = useState(() => load('mlt-intro', true))
   const [idx, setIdx] = useState(0)
   const [feedback, setFeedback] = useState('Play the highlighted note — mic or keys.')
   const [micOn, setMicOn] = useState(false)
@@ -205,7 +222,7 @@ export default function App() {
     setFinalResults(final)
     setTrace([...traceRef.current])
     const pct = scorePercent(final)
-    setFeedback(`Timing run: ${pct}% — ${'★'.repeat(starsFor(pct))}${'☆'.repeat(3 - starsFor(pct))} · best combo ${longestCombo(final)}`)
+    setFeedback(`${mode === 'performance' ? 'Performance' : 'Timing'} run: ${pct}% — ${'★'.repeat(starsFor(pct))}${'☆'.repeat(3 - starsFor(pct))} · best combo ${longestCombo(final)}`)
     const record: SessionRecord = {
       at: new Date().toISOString(), melody: name, tempo, preset: presetId,
       score: pct, stars: starsFor(pct), offsetMs: offsetRef.current, bars: perBarScores(final),
@@ -223,7 +240,7 @@ export default function App() {
   const finishRef = useRef(finishRun)
   finishRef.current = finishRun
 
-  const startTiming = (range: { fromBar: number; toBar: number } | null = null) => {
+  const startTiming = (range: { fromBar: number; toBar: number } | null = null, isPerf = false) => {
     const targets = buildTargets(shown, tempo, range ?? undefined)
     if (!targets.length) { setFeedback('No notes in that bar range.'); return }
     clickCtxRef.current?.close().catch(() => {})
@@ -232,7 +249,12 @@ export default function App() {
     const endMs = Math.max(...targets.map((t) => t.startMs + t.durationMs))
     const startCtx = ctx.currentTime + 0.2 + 4 * (beatMs / 1000) // 4-beat count-in
     for (let b = -4; b * beatMs <= endMs; b++) {
-      if (metronome || b < 0) noiseClick(ctx, startCtx + (b * beatMs) / 1000, b % 4 === 0)
+      if (metronome || isPerf || b < 0) noiseClick(ctx, startCtx + (b * beatMs) / 1000, b % 4 === 0)
+    }
+    if (isPerf && backing) {
+      // One soft pad per bar, rooted on that bar's first note.
+      const seen = new Set<number>()
+      for (const t of targets) if (!seen.has(t.bar)) { seen.add(t.bar); padChord(ctx, startCtx + t.startMs / 1000, t.midi, (4 * beatMs) / 1000) }
     }
     runRef.current = {
       active: true,
@@ -248,11 +270,13 @@ export default function App() {
     setFinalResults(null)
     setAutoBanner(null)
     setNowMs(-4 * beatMs)
-    setMode('timing')
+    setMode(isPerf ? 'performance' : 'timing')
     setRunning(true)
-    setFeedback(range
-      ? `Looping bars ${range.fromBar}–${range.toBar} — 4-beat count-in.`
-      : 'Timing mode — 4-beat count-in, play as notes cross the line.')
+    setFeedback(isPerf
+      ? 'Performance — full tempo, no waiting. Keep going even if you miss one. Headphones help the mic hear only you.'
+      : range
+        ? `Looping bars ${range.fromBar}–${range.toBar} — 4-beat count-in.`
+        : 'Timing mode — 4-beat count-in, play as notes cross the line.')
   }
   const startTimingRef = useRef(startTiming)
   startTimingRef.current = startTiming
@@ -432,7 +456,7 @@ export default function App() {
   useEffect(() => stopPlayback, [])
 
   const tapKey = (midi: number) => {
-    if (calibRef.current.active || (mode === 'timing' && running)) {
+    if (calibRef.current.active || (mode !== 'notes' && running)) {
       recordHit(midi, performance.now())
       return
     }
@@ -503,6 +527,7 @@ export default function App() {
     if (share && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text: resultCaption() }).catch(() => {}); return }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); URL.revokeObjectURL(a.href)
   }
+  const loadPreset = (i: number) => { const pr = LEAD_PRESETS[i]; setNotes(pr.notes); setText(pr.text); setName(pr.name); setTempo(pr.tempo); setTranspose(0); setIdx(0); setFeedback(`${pr.name} loaded (${pr.source}) at ${pr.tempo} BPM. Start mic, then Notes, Timing or Performance.`) }
   const heardName = heard?.midiFloat != null ? noteName(Math.round(heard.midiFloat)) : '—'
   const cents = heard?.cents ?? 0
   const meterPct = (rms: number) => Math.min(100, Math.sqrt(Math.max(0, rms)) * 220)
@@ -528,10 +553,39 @@ export default function App() {
         </label>
       </header>
 
+      {showIntro && (
+        <section className="banner intro">
+          <p><b>Start in 30 seconds:</b> 1) Pick a lead below (or type your own) · 2) Start mic ·
+          3) <b>Notes</b> waits for the right pitch, <b>Timing</b> grades rhythm, <b>Performance</b> is full-tempo, no waiting.</p>
+          <button onClick={() => { setShowIntro(false); store('mlt-intro', false) }}>Got it</button>
+        </section>
+      )}
+      <section>
+        <h2>Preset leads</h2>
+        <div className="row">
+          {LEAD_PRESETS.map((pr, i) => (
+            <button key={pr.name} onClick={() => loadPreset(i)}>{pr.name} <span className="hint">{pr.source}</span></button>
+          ))}
+        </div>
+        <div className="row">
+          <button className={bigNotes ? 'tab active' : 'tab'} onClick={() => { setBigNotes(!bigNotes); store('mlt-big-notes', !bigNotes) }}>
+            {bigNotes ? '✓ Big Notes on' : 'Big Notes (easy to read)'}
+          </button>
+          <span>For sax, show written notes:</span>
+          {SAX_SHIFTS.map((sh) => (
+            <button key={sh.id} className={transpose === sh.semitones ? 'tab active' : 'tab'}
+              onClick={() => { setTranspose(sh.semitones); setIdx(0); setFeedback(sh.semitones ? `${sh.label}: notes shown are what to finger/read; they sound in concert key.` : 'Concert pitch — notes as they sound.') }}>
+              {sh.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <section className="stage">
         <div className="row">
           <button className={mode === 'notes' ? 'tab active' : 'tab'} onClick={() => setMode('notes')}>Notes mode</button>
           <button className={mode === 'timing' ? 'tab active' : 'tab'} onClick={() => setMode('timing')}>Timing mode</button>
+          <button className={mode === 'performance' ? 'tab active' : 'tab'} onClick={() => setMode('performance')}>★ Performance</button>
           <label>Instrument{' '}
             <select value={presetId} onChange={(e) => switchPreset(e.target.value)}>
               {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
@@ -542,7 +596,7 @@ export default function App() {
         </div>
 
         {mode === 'notes' ? (
-          <div className="notes">
+          <div className={bigNotes ? 'notes big' : 'notes'}>
             {shown.map((n, i) => (
               <span key={i} className={i === idx ? 'note target' : i === playing ? 'note playing' : i < idx ? 'note done' : 'note'}>
                 {noteName(n.midi)}
@@ -603,7 +657,13 @@ export default function App() {
           {mode === 'timing' && !running && (
             <button onClick={() => startTiming(loopRange ? { fromBar, toBar } : null)}>▶ Start timing run</button>
           )}
-          {mode === 'timing' && running && <button onClick={stopTiming}>■ Stop run</button>}
+          {mode === 'performance' && !running && (
+            <>
+              <button className="tab active" onClick={() => startTiming(null, true)}>★ Start performance</button>
+              <label><input type="checkbox" checked={backing} onChange={(e) => { setBacking(e.target.checked); store('mlt-backing', e.target.checked) }} /> Backing pad + metronome</label>
+            </>
+          )}
+          {mode !== 'notes' && running && <button onClick={stopTiming}>■ Stop run</button>}
           <label>Sensitivity {sensitivity}
             <input type="range" min={0} max={100} step={1} value={sensitivity}
               onChange={(e) => changeSensitivity(parseInt(e.target.value))} />
@@ -724,6 +784,9 @@ export default function App() {
       <section>
         <h2>Key &amp; tempo</h2>
         <div className="row">
+          <button onClick={() => { setTranspose(Math.max(-11, transpose - 1)); setIdx(0) }}>− key</button>
+          <button onClick={() => { setTranspose(Math.min(11, transpose + 1)); setIdx(0) }}>+ key</button>
+          <button onClick={() => { setTranspose(0); setIdx(0) }}>Reset key</button>
           <label>Transpose {transpose > 0 ? '+' : ''}{transpose} semitones
             <input type="range" min={-11} max={11} value={transpose}
               onChange={(e) => { setTranspose(parseInt(e.target.value)); setIdx(0) }} />
